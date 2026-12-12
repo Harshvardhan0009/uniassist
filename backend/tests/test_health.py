@@ -24,7 +24,7 @@ def test_health_returns_200_and_expected_keys(client):
     assert data["status"] == "ok"
     assert data["chroma_connected"] is True
     assert data["documents_indexed"] == 285
-    assert data["embedding_model"] == "intfloat/e5-base-v2"
+    assert data["embedding_model"] == "embed-english-v3.0"
 
 
 def test_metrics_returns_200_and_telemetry(client):

@@ -43,8 +43,6 @@ jobs:
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          # Pre-install CPU-only PyTorch to avoid heavy multi-GB CUDA binaries on CI runner
-          pip install --extra-index-url https://download.pytorch.org/whl/cpu torch
           pip install -r backend/requirements.txt
 
       - name: Run offline pytest smoke suite

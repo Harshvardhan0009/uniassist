@@ -1,8 +1,9 @@
 """
 Embedding & Vector Storage — Step 6 of the pipeline.
 
-Embeds summarized chunks using HuggingFace embeddings (all-MiniLM-L6-v2)
-via LangChain and stores them in ChromaDB.
+Embeds document chunks using an API embedding provider (Cohere by default,
+avoiding in-process PyTorch) or an optional local HuggingFace model, and
+stores them in ChromaDB.
 
 Supports both:
   1. Client-Server Mode: Shared remote ChromaDB over HTTP (Render / Railway / EC2)
@@ -14,7 +15,6 @@ import chromadb
 from langchain_chroma import Chroma
 from langchain_core.documents import Document
 from langchain_core.embeddings import Embeddings
-from langchain_huggingface import HuggingFaceEmbeddings
 
 from app.config import settings
 
@@ -46,6 +46,11 @@ class _PrefixedEmbeddings(Embeddings):
         return self._base.embed_query(self._query_prefix + text)
 
 
+def _is_cohere_embedding(model_name: str) -> bool:
+    """Return True when EMBEDDING_MODEL names a Cohere hosted embedding model."""
+    return model_name.strip().lower().startswith("embed-")
+
+
 def _select_device() -> str:
     """Use CUDA when available, otherwise fall back to CPU."""
     try:
@@ -58,33 +63,58 @@ def _select_device() -> str:
     return "cpu"
 
 
+def _build_embedding_function() -> Embeddings:
+    """Instantiate the configured embedding backend (Cohere API or lazy HF)."""
+    model_name = settings.EMBEDDING_MODEL
+    if _is_cohere_embedding(model_name):
+        if not settings.COHERE_API_KEY:
+            raise ValueError(
+                f"COHERE_API_KEY is required when using Cohere embedding model '{model_name}'."
+            )
+        from langchain_cohere import CohereEmbeddings
+
+        logger.info(f"Using Cohere API embeddings: {model_name}")
+        return CohereEmbeddings(
+            model=model_name,
+            cohere_api_key=settings.COHERE_API_KEY,
+            max_retries=5,
+        )
+
+    from langchain_huggingface import HuggingFaceEmbeddings
+
+    device = _select_device()
+    logger.info(f"Loading embedding model: {model_name} (device={device})")
+    base = HuggingFaceEmbeddings(
+        model_name=model_name,
+        model_kwargs={"device": device},
+        encode_kwargs={"normalize_embeddings": True},
+    )
+    lower_name = model_name.lower()
+    if "e5" in lower_name:
+        return _PrefixedEmbeddings(
+            base, query_prefix="query: ", passage_prefix="passage: "
+        )
+    if "bge" in lower_name and "v1.5" in lower_name:
+        return _PrefixedEmbeddings(
+            base,
+            query_prefix="Represent this sentence for searching relevant passages: ",
+            passage_prefix="",
+        )
+    return base
+
+
 def get_embedding_function() -> Embeddings:
     """
     Create the embedding function used across ingestion and query.
 
-    Uses `intfloat/e5-base-v2` by default (Phase 7 winning model, 768-dim).
-    Automatically wraps E5 and BGE models with required asymmetric instruction prefixes.
+    Uses Cohere hosted embeddings (`embed-english-v3.0`) by default so the
+    server never loads PyTorch into RAM. Local HuggingFace models (e.g.
+    `intfloat/e5-base-v2`, `all-MiniLM-L6-v2`) remain supported via lazy import
+    when `EMBEDDING_MODEL` is set to a non-Cohere model name.
     """
     global _embedding_fn
     if _embedding_fn is None:
-        device = _select_device()
-        model_name = settings.EMBEDDING_MODEL
-        logger.info(f"Loading embedding model: {model_name} (device={device})")
-        base = HuggingFaceEmbeddings(
-            model_name=model_name,
-            model_kwargs={"device": device},
-            encode_kwargs={"normalize_embeddings": True},
-        )
-        # Determine instruction prefixes if applicable
-        lower_name = model_name.lower()
-        if "e5" in lower_name:
-            _embedding_fn = _PrefixedEmbeddings(base, query_prefix="query: ", passage_prefix="passage: ")
-        elif "bge" in lower_name and "v1.5" in lower_name:
-            _embedding_fn = _PrefixedEmbeddings(
-                base, query_prefix="Represent this sentence for searching relevant passages: ", passage_prefix=""
-            )
-        else:
-            _embedding_fn = base
+        _embedding_fn = _build_embedding_function()
     return _embedding_fn
 
 
@@ -173,8 +203,8 @@ def embed_and_store(documents: list[Document]) -> int:
     }
     _delete_existing_sources(vector_store, sources)
 
-    # Add documents in batches
-    batch_size = 50
+    # Add documents in batches (Cohere supports up to 96 texts per embed request)
+    batch_size = 96 if _is_cohere_embedding(settings.EMBEDDING_MODEL) else 50
     total_stored = 0
 
     for i in range(0, len(sanitized_docs), batch_size):
