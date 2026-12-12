@@ -43,8 +43,10 @@ class Settings(BaseSettings):
     CHROMA_COLLECTION: str = "university_docs"
 
     # ── Embedding ────────────────────────────────────────────────────
-    # Winning configuration from Phase 7: intfloat/e5-base-v2 (768-dim)
-    EMBEDDING_MODEL: str = "intfloat/e5-base-v2"
+    # Default to Cohere hosted embeddings (1024-dim) so production stays under
+    # 512 MB RAM without loading PyTorch in-process. Local HF models (e.g.
+    # intfloat/e5-base-v2) remain supported when installed.
+    EMBEDDING_MODEL: str = "embed-english-v3.0"
 
     # ── Chunking (Phase 10 Winning Sweep: 1500 chars / 200 overlap) ──
     CHUNK_SIZE: int = 1500
