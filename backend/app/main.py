@@ -45,10 +45,11 @@ app = FastAPI(
     version="0.1.0",
 )
 
-# CORS — allow the configured frontend origins
+# CORS — allow the configured frontend origins (plus Vercel deployments)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.allowed_origins_list,
+    allow_origin_regex=r"^https://uniassist(-[a-z0-9-]+)?\.vercel\.app$",
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],

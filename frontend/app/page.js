@@ -8,9 +8,9 @@ const API_BASE = process.env.NEXT_PUBLIC_API_BASE || "http://localhost:8000";
 
 const SUGGESTIONS = [
   "What is the dress code policy?",
+  "What is the syllabus for CSE211?",
   "Tell me about placement policies",
   "What are the library rules?",
-  "What residential facilities are available?",
   "How does semester exchange work?",
   "What academic benefits are offered?",
 ];
@@ -36,6 +36,11 @@ export default function Home() {
 
   // Abort any in-flight request when the component unmounts.
   useEffect(() => () => abortRef.current?.abort(), []);
+
+  // Wake up Render free-tier backend on page load while the user reads/types.
+  useEffect(() => {
+    fetch(`${API_BASE}/api/health`).catch(() => {});
+  }, []);
 
   // Load chat sessions from localStorage on mount
   useEffect(() => {
@@ -94,7 +99,7 @@ export default function Home() {
   }, [input]);
 
   const sendMessage = async (text) => {
-    const question = text || input.trim();
+    const question = (text || input).trim();
     if (!question || isLoading) return;
 
     // Create a new session if none is active
@@ -104,6 +109,20 @@ export default function Home() {
 
     setMessages((prev) => [...prev, { role: "user", content: question, id: genId() }]);
     setInput("");
+
+    if (question.length < 3) {
+      setMessages((prev) => [
+        ...prev,
+        {
+          role: "assistant",
+          content: "Please enter a question of at least 3 characters.",
+          isError: true,
+          id: genId(),
+        },
+      ]);
+      return;
+    }
+
     setIsLoading(true);
 
     // Prior turns (exclude errors) give the backend follow-up context.
@@ -189,8 +208,14 @@ export default function Home() {
                 const doneObj = JSON.parse(dataStr);
                 timing = doneObj.timing || null;
               } catch (e) {}
+            } else if (eventType === "error") {
+              throw new Error(dataStr || "Streaming query failed");
             }
           }
+        }
+
+        if (!streamedContent) {
+          throw new Error("Empty response from server");
         }
 
         // Finalize streaming message
@@ -209,6 +234,9 @@ export default function Home() {
           body: JSON.stringify({ question, history }),
           signal: controller.signal,
         });
+        if (standardRes.status === 422) {
+          throw new Error("Please enter a question between 3 and 1000 characters.");
+        }
         if (!standardRes.ok) throw new Error(`Server error (${standardRes.status})`);
         const data = await standardRes.json();
         setMessages((prev) => [
