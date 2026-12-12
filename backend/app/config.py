@@ -26,7 +26,7 @@ class Settings(BaseSettings):
     # ── API / Security ───────────────────────────────────────────────
     # Comma-separated list of CORS origins allowed to call the API.
     # Override in production, e.g. "https://uniassist.vercel.app".
-    ALLOWED_ORIGINS: str = "http://localhost:3000,http://127.0.0.1:3000"
+    ALLOWED_ORIGINS: str = "http://localhost:3000,http://127.0.0.1:3000,https://uniassist-chi.vercel.app"
     # Bearer token required to trigger the /api/ingest endpoint.
     # If left empty, ingestion over HTTP is DISABLED (the CLI pipeline still works).
     INGEST_TOKEN: str = ""
